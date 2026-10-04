@@ -33,8 +33,13 @@ let _activePanelTab = "gpu";
 export function getPanel()      { return _panel; }
 
 // ---------------------------------------------------------------------------
-// Panel metric helpers
+// Panel helpers
 // ---------------------------------------------------------------------------
+export function createFromSkeleton(skeleton) {
+  const template = document.createElement("template");
+  template.innerHTML = skeleton.trim();
+  return template.content.firstElementChild;
+}
 
 function makePanelMetric(label, value) {
   const metric  = document.createElement("div");
@@ -131,22 +136,21 @@ export function renderSparkline(target, values) {
 // Tabs
 // ---------------------------------------------------------------------------
 
-function makePanelTabs(items) {
-  const nav = document.createElement("div");
-  nav.className = "adlx-panel-tabs";
-
+function makePanelTabs(nav, items) {
   const buttons = {};
+
   for (const item of items) {
     const button = document.createElement("button");
     button.type        = "button";
     button.className   = "adlx-panel-tab";
     button.textContent = item.label;
     button.addEventListener("click", () => setActivePanelTab(item.key));
+
     nav.appendChild(button);
     buttons[item.key] = button;
   }
 
-  return { nav, buttons };
+  return { buttons };
 }
 
 export function setActivePanelTab(key) {
@@ -244,59 +248,50 @@ function enablePanelDrag(panel, handle) {
 // ---------------------------------------------------------------------------
 // Build
 // ---------------------------------------------------------------------------
+const PANEL_SKELETON = `
+  <div id="adlx-panel" class="adlx-floating-panel" hidden>
+    <div class="adlx-panel-header">
+      <div class="adlx-panel-titlewrap">
+        <div class="adlx-panel-title">ADLX Monitor</div>
+        <div class="adlx-panel-subtitle">Waiting for telemetry...</div>
+      </div>
+      <button type="button" class="adlx-panel-close">×</button>
+    </div>
+
+    <div class="adlx-panel-body">
+      <div class="adlx-panel-tabs"></div>
+
+      <div class="adlx-panel-error" hidden></div>
+
+      <div class="adlx-panel-views">
+        <div class="adlx-panel-view" data-panel-view="gpu"></div>
+        <div class="adlx-panel-view" data-panel-view="system"></div>
+        <div class="adlx-panel-view" data-panel-view="predictor"></div>
+      </div>
+    </div>
+  </div>
+`;
 
 export function buildPanel(onClose) {
-  const panel = document.createElement("div");
-  panel.id        = "adlx-panel";
-  panel.className = "adlx-floating-panel";
-  panel.hidden    = true;
+  const panel = createFromSkeleton(PANEL_SKELETON);
 
-  // Header
-  const header    = document.createElement("div");
-  header.className = "adlx-panel-header";
+  // Static refs from skeleton
+  const header    = panel.querySelector(".adlx-panel-header");
+  const subtitle  = panel.querySelector(".adlx-panel-subtitle");
+  const close     = panel.querySelector(".adlx-panel-close");
+  const errorBox  = panel.querySelector(".adlx-panel-error");
+  const tabsHost  = panel.querySelector(".adlx-panel-tabs");
+  const gpuView   = panel.querySelector('[data-panel-view="gpu"]');
+  const systemView = panel.querySelector('[data-panel-view="system"]');
+  const predictorView = panel.querySelector('[data-panel-view="predictor"]');
 
-  const titleWrap = document.createElement("div");
-  titleWrap.className = "adlx-panel-titlewrap";
-
-  const title = document.createElement("div");
-  title.className   = "adlx-panel-title";
-  title.textContent = "ADLX Monitor";
-
-  const subtitle = document.createElement("div");
-  subtitle.className   = "adlx-panel-subtitle";
-  subtitle.textContent = "Waiting for telemetry...";
-
-  titleWrap.appendChild(title);
-  titleWrap.appendChild(subtitle);
-
-  const close = document.createElement("button");
-  close.type        = "button";
-  close.className   = "adlx-panel-close";
-  close.textContent = "×";
   close.addEventListener("click", () => onClose());
 
-  header.appendChild(titleWrap);
-  header.appendChild(close);
-
-  // Body
-  const body = document.createElement("div");
-  body.className = "adlx-panel-body";
-
-  const { nav, buttons } = makePanelTabs([
+  const { buttons } = makePanelTabs(tabsHost, [
     { key: "gpu",       label: "GPU" },
     { key: "system",    label: "System" },
     { key: "predictor", label: "Predictor" },
   ]);
-
-  const views = document.createElement("div");
-  views.className = "adlx-panel-views";
-
-  const gpuView       = document.createElement("div");
-  gpuView.className   = "adlx-panel-view";
-  const systemView    = document.createElement("div");
-  systemView.className = "adlx-panel-view";
-  const predictorView = document.createElement("div");
-  predictorView.className = "adlx-panel-view";
 
   const gpuSection = makePanelSection("GPU", [
     { key: "gpuLoad",  label: "LOAD",  initial: "--%" },
@@ -304,49 +299,40 @@ export function buildPanel(onClose) {
     { key: "gpuVram",  label: "VRAM",  initial: "--/--G" },
     { key: "gpuPower", label: "POWER", initial: "--W" },
   ]);
+
   const sysSection = makePanelSection("SYSTEM", [
     { key: "cpu",      label: "CPU",      initial: "--%" },
     { key: "ram",      label: "RAM",      initial: "--%" },
     { key: "commit",   label: "COMMIT",   initial: "--/--G" },
     { key: "ramUsage", label: "RAM USED", initial: "--/--G" },
   ]);
+
   const predictorSection = makePanelSection("PREDICTOR", [
-    { key: "predictor", label: "SUCCESS", initial: "--%" },
-    { key: "predTotal", label: "MODELS",  initial: "--G" },
-    { key: "predPeak",  label: "PEAK",    initial: "--G" },
+    { key: "predictor", label: "SUCCESS",   initial: "--%" },
+    { key: "predTotal", label: "MODELS",    initial: "--G" },
+    { key: "predPeak",  label: "PEAK",      initial: "--G" },
     { key: "predVRAM",  label: "EFF. VRAM", initial: "--G" },
   ]);
-
-  const errorBox = document.createElement("div");
-  errorBox.className = "adlx-panel-error";
-  errorBox.hidden    = true;
 
   const gpuSpark    = makeSparkline("#36cfc9");
   const systemSpark = makeSparkline("#b37feb");
 
-  gpuSection.section.insertBefore(gpuSpark.wrap,    gpuSection.section.lastChild);
+  gpuSection.section.insertBefore(gpuSpark.wrap, gpuSection.section.lastChild);
   sysSection.section.insertBefore(systemSpark.wrap, sysSection.section.lastChild);
 
   gpuView.appendChild(gpuSection.section);
   systemView.appendChild(sysSection.section);
   predictorView.appendChild(predictorSection.section);
 
-  views.appendChild(gpuView);
-  views.appendChild(systemView);
-  views.appendChild(predictorView);
-
-  body.appendChild(nav);
-  body.appendChild(errorBox);
-  body.appendChild(views);
-
-  panel.appendChild(header);
-  panel.appendChild(body);
-
   // Attach internal refs
   panel._subtitle   = subtitle;
   panel._error      = errorBox;
   panel._sparklines = { gpu: gpuSpark, system: systemSpark };
-  panel._values     = { ...gpuSection.valueRefs, ...sysSection.valueRefs, ...predictorSection.valueRefs };
+  panel._values     = {
+    ...gpuSection.valueRefs,
+    ...sysSection.valueRefs,
+    ...predictorSection.valueRefs,
+  };
   panel._header     = header;
   panel._tabButtons = buttons;
   panel._tabViews   = { gpu: gpuView, system: systemView, predictor: predictorView };

@@ -3,11 +3,12 @@ providers/__init__.py — AMD-first provider registry for the fork.
 
 This fork intentionally narrows runtime support to AMD telemetry paths:
 
-1. torch.cuda.is_available() + torch.version.roc → AMDProvider (ROCm)
-2. ADLX available on Windows                     → AMDProvider (ADLX)
+- Windows → AMDProvider using ADLX
+- Linux/ROCm → AMDProvider using AMD SMI / ROCm SMI
+- PyTorch provides allocator statistics when available
 
-If neither AMD path is available, the fork surfaces a clear error instead of
-falling back to Intel or NVIDIA providers.
+If no supported AMD telemetry backend is available, the registry exposes
+a clear configuration error instead of falling back to Intel or NVIDIA.
 """
 
 import logging
@@ -31,25 +32,29 @@ def _build_provider(provider_name: str, interval_ms: int) -> BaseGPUProvider:
 
 def _provider_ready(provider_name: str, provider: BaseGPUProvider) -> bool:
     if provider_name == "amd":
-        return bool(getattr(provider, "_adlx_ok", False) or getattr(provider, "_rocm_ok", False))
+        return bool(
+            getattr(provider, "_adlx_ok", False)
+            or getattr(provider, "_amdsmi_ok", False)
+            or getattr(provider, "_rocm_ok", False)
+        )
     return False
 
 
 def _provider_failure_reason(provider_name: str, provider: BaseGPUProvider) -> str:
     if provider_name == "amd":
         adlx_ok = bool(getattr(provider, "_adlx_ok", False))
+        amdsmi_ok = bool(getattr(provider, "_amdsmi_ok", False))
         rocm_ok = bool(getattr(provider, "_rocm_ok", False))
-        torch_ok = bool(getattr(provider, "_torch_ok", False))
-        if os.name == "nt" and not adlx_ok:
-            if not _can_try_amd_adlx():
-                return "ADLXPybind is not installed or cannot be imported on Windows."
-            if torch_ok:
-                return "torch.cuda is available, but ADLX could not expose AMD telemetry."
-            return "ADLX is present, but no AMD GPU telemetry could be initialized."
-        if not rocm_ok and not torch_ok:
-            return "Neither ROCm SMI nor torch.cuda is available for AMD."
-        if not rocm_ok:
-            return "torch.cuda is available, but ROCm SMI telemetry is unavailable."
+
+        if os.name == "nt":
+            if not adlx_ok:
+                if not _can_try_amd_adlx():
+                    return "ADLXPybind is not installed or cannot be imported on Windows."
+                return "ADLX is present, but no AMD GPU telemetry could be initialized."
+
+        if not amdsmi_ok and not rocm_ok:
+            return "Neither AMD SMI nor ROCm SMI telemetry is available."
+
         return "AMD provider did not expose usable telemetry."
 
     return "Requested provider could not be initialized."
@@ -87,72 +92,50 @@ def auto_detect_provider(interval_ms: int = 1000) -> BaseGPUProvider:
 
     provider_mode = _get_provider_mode()
 
-    if provider_mode.startswith("force-"):
-        forced_name = provider_mode.split("-", 1)[1]
-        provider, reason = _try_provider(forced_name, interval_ms)
+    if provider_mode == "force-amd":
+        provider, reason = _try_provider("amd", interval_ms)
+
         if provider is not None:
-            logger.info(f"ADLXMonitor: forced provider mode selected {forced_name!r}.")
+            logger.info(
+                "ADLXMonitor: forced AMD provider mode selected."
+            )
             return provider
+
         logger.error(
-            f"ADLXMonitor: forced provider {forced_name!r} unavailable — {reason or 'unknown reason'}."
+            f"ADLXMonitor: forced AMD provider unavailable — "
+            f"{reason or 'unknown reason'}."
         )
-        return _make_forced_provider_error(forced_name, reason, interval_ms)
 
-    if provider_mode.startswith("prefer-"):
-        preferred_name = provider_mode.split("-", 1)[1]
-        provider, reason = _try_provider(preferred_name, interval_ms)
-        if provider is not None:
-            logger.info(f"ADLXMonitor: preferred provider mode selected {preferred_name!r}.")
-            return provider
+        return _make_forced_provider_error(
+            "amd",
+            reason,
+            interval_ms,
+        )
+
+    # auto
+    provider, reason = _try_provider("amd", interval_ms)
+
+    if provider is not None:
         logger.info(
-            f"ADLXMonitor: preferred provider {preferred_name!r} unavailable — {reason or 'unknown reason'}; continuing with auto detection."
+            "ADLXMonitor: AMD telemetry available — using AMDProvider."
         )
-
-    # --- Primary: follow torch (mirrors ComfyUI model_management.py) ---
-    if _detect_amd_torch_rocm():
-        logger.info("ADLXMonitor: torch.cuda + ROCm — using AMDProvider.")
-        from .amd import AMDProvider
-        return AMDProvider(interval_ms=interval_ms)
-
-    # Prefer ADLX on Windows before relying on ROCm-style torch detection.
-    # Some AMD-on-Windows stacks expose a CUDA-like torch surface even though
-    # the desired telemetry path in this fork is ADLX, not generic torch stats.
-    if _can_try_amd_adlx():
-        from .amd import AMDProvider
-
-        try:
-            provider = AMDProvider(interval_ms=interval_ms)
-            if getattr(provider, "_adlx_ok", False) or getattr(provider, "_rocm_ok", False):
-                logger.info("ADLXMonitor: AMD telemetry available — using AMDProvider.")
-                return provider
-
-            provider.stop()
-            logger.info("ADLXMonitor: ADLX package found but AMD telemetry is unavailable.")
-        except Exception as exc:
-            logger.warning(f"ADLXMonitor: AMDProvider init failed during detection — {exc}")
+        return provider
 
     logger.error(
-        "ADLXMonitor: no supported AMD telemetry path detected — exposing configuration error."
+        f"ADLXMonitor: no supported AMD telemetry path detected — "
+        f"{reason or 'unknown reason'}."
     )
+
     return ErrorGPUProvider(
-        "No supported AMD telemetry path was detected. Install ADLXPybind on Windows or use an AMD ROCm environment.",
+        f"No supported AMD telemetry path was detected. "
+        f"Reason: {reason or 'unknown reason'}",
         gpu_vendor="amd",
         interval_ms=interval_ms,
     )
 
-
 # ---------------------------------------------------------------------------
 # Primary detectors — AMD torch-based checks
 # ---------------------------------------------------------------------------
-
-def _detect_amd_torch_rocm() -> bool:
-    """Return True if torch.cuda is available and backed by ROCm."""
-    try:
-        import torch
-        return torch.cuda.is_available() and torch.version.roc is not None
-    except Exception:
-        return False
-
 
 def _can_try_amd_adlx() -> bool:
     """Return True if Windows AMD ADLX support is installed and worth trying."""

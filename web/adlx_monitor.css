@@ -1,21 +1,81 @@
-.adlx-monitor-bar {
-  font-family: 'Consolas', 'JetBrains Mono', 'Cascadia Code', 'PingFang SC', 'Microsoft YaHei', monospace;
-  font-size: var(--adlx-fs, 18px);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  display: flex;
+
+:root {
+  --adlx-white: #fff;
+  --adlx-text-primary: #e8e8e8;
+  --adlx-text-muted: #ccc;
+  --adlx-text-subtle: #888;
+  --adlx-text-faint: #666;
+  --adlx-neutral-555: #555;
+  --adlx-neutral-aaa: #aaa;
+  --adlx-accent-teal: #36cfc9;
+  --adlx-accent-teal-18: rgba(54, 207, 201, 0.18);
+  --adlx-accent-purple: #b37feb;
+  --adlx-accent-amber: #faad14;
+  --adlx-danger: #ff4d4f;
+  --adlx-surface-white-03: rgba(255, 255, 255, 0.03);
+  --adlx-surface-white-04: rgba(255, 255, 255, 0.04);
+  --adlx-surface-white-05: rgba(255, 255, 255, 0.05);
+  --adlx-surface-white-06: rgba(255, 255, 255, 0.06);
+  --adlx-surface-white-08: rgba(255, 255, 255, 0.08);
+  --adlx-surface-white-10: rgba(255, 255, 255, 0.10);
+  --adlx-surface-white-12: rgba(255, 255, 255, 0.12);
+  --adlx-shadow-50: rgba(0, 0, 0, 0.5);
+  --adlx-shadow-60: rgba(0, 0, 0, 0.6);
+}
+
+/* Base */
+.adlx-value {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Top bar / dock anchor */
+.adlx-dock-anchor {
+  display: inline-flex;
   align-items: center;
-  gap: 0;
-  padding: 1px 0;
+  height: 30px;
+  margin: 0 2px;
+  box-sizing: border-box;
+}
+
+.adlx-dock-label,
+.adlx-dock-target {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  font-size: 13px;
+  line-height: 1;
   user-select: none;
-  white-space: nowrap;
-  flex-wrap: nowrap;
+  box-sizing: border-box;
 }
 
-.adlx-monitor-bar > *:first-child {
-  margin-left: 0;
+.adlx-dock-label {
+  height: 30px;
+  padding: 0 10px;
+  margin: 0 2px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--adlx-text-primary);
+  border-radius: 8px;
+  background: var(--adlx-surface-white-06);
+  border: 1px solid var(--adlx-surface-white-10);
+  box-shadow:
+    -2px -2px 5px var(--adlx-surface-white-03),
+    2px 2px 6px var(--adlx-shadow-50);
 }
 
+.adlx-dock-target {
+  min-width: 150px;
+  height: 30px;
+  padding: 0 14px;
+  margin: 0 4px;
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  opacity: 0.75;
+}
+
+/* Monitor chip */
 .adlx-monitor-chip {
   display: inline-flex;
   align-items: center;
@@ -25,24 +85,29 @@
   padding: 7px 0.62em;
   margin: 0 2px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgb(64 64 64 / 60%);
+  border: 1px solid var(--adlx-surface-white-10);
   box-shadow:
-    -2px -2px 5px rgba(255, 255, 255, 0.03),
-    2px 2px 6px rgba(0, 0, 0, 0.5);
+    -2px -2px 5px var(--adlx-surface-white-03),
+    2px 2px 6px var(--adlx-shadow-50);
   cursor: default;
+}
+
+.adlx-drag-handle {
+  display: inline-block;
+  margin-right: 10px;
+  font-size: 14px;
+  line-height: 1;
+  letter-spacing: -2px;
+  opacity: 0.7;
+  cursor: grab;
+  user-select: none;
 }
 
 .adlx-chip-row {
   display: inline-flex;
   align-items: center;
   gap: 0.65em;
-}
-
-.adlx-chip-brand {
-  color: #e8e8e8;
-  font-weight: 600;
-  letter-spacing: 0.08em;
 }
 
 .adlx-chip-metric {
@@ -76,7 +141,7 @@
   min-width: 5.8em;
   height: 2px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--adlx-surface-white-12);
   overflow: hidden;
 }
 
@@ -111,15 +176,15 @@
 }
 
 .adlx-chip-gpu {
-  color: #36cfc9;
+  color: var(--adlx-accent-teal);
 }
 
 .adlx-chip-cpu {
-  color: #faad14;
+  color: var(--adlx-accent-amber);
 }
 
 .adlx-chip-ram {
-  color: #b37feb;
+  color: var(--adlx-accent-purple);
 }
 
 .adlx-chip-status {
@@ -145,6 +210,22 @@
   border: 1px solid rgba(255, 77, 79, 0.45);
 }
 
+/* Active telemetry / status hooks */
+.adlx-vram-ok {
+  color: #e8e8e8;
+}
+
+/* State hook retained for future/error-state styling. */
+.adlx-error-state {
+  color: inherit;
+}
+
+/* REVIEW: current JS applies this state while dragging the floating chip; retained as a documented no-op hook */
+.adlx-monitor-chip.is-dragging {
+  cursor: default;
+}
+
+/* Floating panel */
 .adlx-floating-panel {
   position: fixed;
   top: 52px;
@@ -152,10 +233,10 @@
   width: 360px;
   max-width: calc(100vw - 24px);
   background: rgba(18, 18, 24, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--adlx-surface-white-12);
   border-radius: 14px;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-  color: #e8e8e8;
+  color: var(--adlx-text-primary);
   z-index: 9998;
   overflow: hidden;
   backdrop-filter: blur(12px);
@@ -171,14 +252,10 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
-  background: linear-gradient(135deg, rgba(54, 207, 201, 0.18), rgba(179, 127, 235, 0.12));
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(135deg, var(--adlx-accent-teal-18), rgba(179, 127, 235, 0.12));
+  border-bottom: 1px solid var(--adlx-surface-white-08);
   cursor: move;
   user-select: none;
-}
-
-.adlx-floating-panel.is-dragging {
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
 }
 
 .adlx-panel-titlewrap {
@@ -203,7 +280,7 @@
 
 .adlx-panel-close {
   border: 0;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--adlx-surface-white-08);
   color: #d8d8d8;
   width: 28px;
   height: 28px;
@@ -213,15 +290,35 @@
   cursor: pointer;
 }
 
-.adlx-panel-close:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-}
-
 .adlx-panel-body {
   padding: 12px;
   display: grid;
   gap: 10px;
+}
+
+.adlx-panel-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.adlx-panel-tab {
+  border: 1px solid var(--adlx-surface-white-08);
+  background: var(--adlx-surface-white-04);
+  color: #9a9a9a;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.adlx-panel-views {
+  min-width: 0;
+}
+
+.adlx-panel-view[hidden] {
+  display: none;
 }
 
 .adlx-panel-error {
@@ -235,55 +332,48 @@
   overflow-wrap: anywhere;
 }
 
-.adlx-panel-tabs {
-  display: flex;
-  gap: 6px;
-}
-
-.adlx-panel-tab {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
-  color: #9a9a9a;
-  border-radius: 999px;
-  padding: 8px 12px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-}
-
-.adlx-panel-tab:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #e8e8e8;
-}
-
-.adlx-panel-tab.is-active {
-  background: rgba(54, 207, 201, 0.16);
-  border-color: rgba(54, 207, 201, 0.35);
-  color: #e8fdfc;
-}
-
-.adlx-panel-views {
-  min-width: 0;
-}
-
-.adlx-panel-view[hidden] {
-  display: none;
-}
-
 .adlx-panel-section {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--adlx-surface-white-04);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 12px;
   padding: 12px;
 }
 
 .adlx-panel-section-title {
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: #888;
   margin-bottom: 10px;
+  font-size: 12px;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--adlx-text-subtle);
+}
+
+.adlx-panel-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.adlx-panel-metric {
+  min-width: 0;
+  padding: 10px;
+  background: var(--adlx-surface-white-03);
+  border-radius: 10px;
+}
+
+.adlx-panel-metric-label {
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: #7f7f7f;
+  letter-spacing: 0.06em;
+}
+
+.adlx-panel-metric-value {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f2f2f2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .adlx-panel-sparkline {
@@ -292,7 +382,7 @@
   border-radius: 10px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--adlx-surface-white-04);
 }
 
 .adlx-panel-sparkline svg {
@@ -303,301 +393,31 @@
 
 .adlx-panel-sparkline-line {
   fill: none;
-  stroke: var(--spark-color, #36cfc9);
+  stroke: var(--spark-color, var(--adlx-accent-teal));
   stroke-width: 2.25;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .adlx-panel-sparkline-area {
-  fill: color-mix(in srgb, var(--spark-color, #36cfc9) 18%, transparent);
+  fill: color-mix(in srgb, var(--spark-color, var(--adlx-accent-teal)) 18%, transparent);
 }
 
-.adlx-panel-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.adlx-panel-metric {
-  background: rgba(255, 255, 255, 0.03);
-  border-radius: 10px;
-  padding: 10px;
-  min-width: 0;
-}
-
-.adlx-panel-metric-label {
-  font-size: 11px;
-  color: #7f7f7f;
-  letter-spacing: 0.06em;
-  margin-bottom: 6px;
-}
-
-.adlx-panel-metric-value {
-  font-size: 16px;
-  font-weight: 700;
-  color: #f2f2f2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.adlx-monitor-group {
-  display: flex;
-  align-items: stretch;
-  border-radius: 10px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow:
-    -2px -2px 5px rgba(255, 255, 255, 0.03),
-    2px 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-.adlx-group-header {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5em;
-  padding: 10px 0.75em;
-  border: none;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  font-weight: 700;
-  min-width: 12ch;
-  transition: background 0.15s, color 0.15s;
-}
-
-.adlx-group-header:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.adlx-group-label {
-  color: #888;
-  letter-spacing: 0.08em;
-}
-
-.adlx-group-summary {
-  color: #e8e8e8;
-  font-weight: 600;
-}
-
-.adlx-group-caret {
-  color: #666;
-  transition: transform 0.15s, color 0.15s;
-}
-
-.adlx-monitor-group.is-active .adlx-group-header {
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.adlx-monitor-group.is-active .adlx-group-caret {
-  color: #ccc;
-  transform: rotate(90deg);
-}
-
-.adlx-group-body {
-  display: none;
-  align-items: stretch;
-  min-width: 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.adlx-monitor-group.is-active .adlx-group-body {
-  display: flex;
-}
-
-.n-pct {
-  display: inline-block;
-  min-width: 6ch;
-  text-align: right;
-}
-
-.n-ghz {
-  display: inline-block;
-  min-width: 6ch;
-  text-align: right;
-}
-
-.n-mhz {
-  display: inline-block;
-  min-width: 7ch;
-  text-align: right;
-}
-
-.n-gb {
-  display: inline-block;
-  min-width: 4ch;
-  text-align: right;
-}
-
-.n-temp {
-  display: inline-block;
-  min-width: 4ch;
-  text-align: right;
-}
-
-.n-w {
-  display: inline-block;
-  min-width: 4ch;
-  text-align: right;
-}
-
-.n-ratio {
-  display: inline-block;
-  min-width: 4ch;
-  text-align: right;
-}
-
-.vram-predictor-section {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'Consolas', 'JetBrains Mono', 'Cascadia Code', 'PingFang SC', 'Microsoft YaHei', monospace;
-  font-size: var(--adlx-fs, 18px);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  background: rgba(54, 207, 201, 0.10);
-  border: 1px solid rgba(54, 207, 201, 0.22);
-  border-radius: 8px;
-  padding: 10px 0.6em;
-  margin: 0 2px;
-  cursor: default;
-  position: relative;
-  transition: background 0.15s, box-shadow 0.15s;
-  box-shadow:
-    -2px -2px 5px rgba(255, 255, 255, 0.03),
-    2px 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-.vram-predictor-section:hover {
-  background: rgba(54, 207, 201, 0.18);
-  box-shadow:
-    -2px -2px 5px rgba(255, 255, 255, 0.05),
-    2px 2px 6px rgba(0, 0, 0, 0.6);
-}
-
-.pred-zh {
-  font-size: 0.85em;
-}
-
-.vram-predictor-section .adlx-value {
-  display: inline-flex;
-  align-items: center;
-}
-
-.cpu-section,
-.ram-section {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  padding: 10px 0.6em;
-  margin: 0 1.5px;
-  cursor: default;
-  position: relative;
-  transition: background 0.15s, box-shadow 0.15s;
-  box-shadow:
-    -2px -2px 5px rgba(255, 255, 255, 0.03),
-    2px 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-.cpu-section {
-  min-width: 16ch;
-}
-
-.ram-section {
-  min-width: 9ch;
-}
-
-.cpu-section:hover,
-.ram-section:hover {
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow:
-    -2px -2px 5px rgba(255, 255, 255, 0.05),
-    2px 2px 6px rgba(0, 0, 0, 0.6);
-}
-
-.gpu-composite-group {
-  display: flex;
-  align-items: center;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  padding: 0 4px;
-  margin: 0 1.5px;
-  gap: 0;
-  box-shadow:
-    -2px -2px 5px rgba(255, 255, 255, 0.03),
-    2px 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-.gpu-engine,
-.gpu-vram,
-.gpu-rsv,
-.gpu-pwr {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 10px 0.6em;
-  border-right: 1px solid rgba(255, 255, 255, 0.10);
-  cursor: default;
-  position: relative;
-  transition: background 0.15s;
-}
-
-.gpu-engine {
-  min-width: 22ch;
-}
-
-.gpu-vram {
-  min-width: 16ch;
-}
-
-.gpu-rsv {
-  min-width: 10ch;
-}
-
-.gpu-pwr {
-  min-width: 11ch;
-}
-
-.gpu-pwr {
-  border-right: none;
-}
-
-.gpu-engine:hover,
-.gpu-vram:hover,
-.gpu-rsv:hover,
-.gpu-pwr:hover {
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: 3px;
-}
-
-.adlx-value {
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
+/* Predictor */
+/* REVIEW: retained status palette hooks; not assigned by current JS, but they map to active telemetry semantics */
 .adlx-ok {
   color: #52c41a;
 }
 
 .adlx-warn {
-  color: #faad14;
+  color: var(--adlx-accent-amber);
 }
 
 .adlx-critical {
-  color: #ff4d4f;
+  color: var(--adlx-danger);
 }
 
-.adlx-vram-ok {
-  color: #e8e8e8;
-}
-
+/* REVIEW: retained status palette hooks for possible VRAM state mapping */
 .adlx-vram-warn {
   color: #ff7a00;
 }
@@ -606,63 +426,49 @@
   color: #ff4d4f;
 }
 
+/* REVIEW: retained status palette hooks for possible power state mapping */
 .adlx-pwr-ok {
-  color: #36cfc9;
+  color: var(--adlx-accent-teal);
 }
 
 .adlx-pwr-warn {
-  color: #b37feb;
+  color: var(--adlx-accent-purple);
 }
 
 .adlx-pwr-crit {
-  color: #ff4d4f;
+  color: var(--adlx-danger);
 }
 
+/* REVIEW: retained fallback text-state hook for possible N/A telemetry formatting */
 .adlx-na {
-  color: #555;
+  color: var(--adlx-neutral-555);
 }
 
-.adlx-lock {
-  font-size: 10px;
-  color: #666;
-  cursor: pointer;
-  border: 1px solid #444;
-  border-radius: 3px;
-  padding: 0 3px;
-  line-height: 14px;
-  margin-left: 4px;
-  transition: color 0.15s, border-color 0.15s;
-}
-
-.adlx-lock:hover {
-  color: #aaa;
-  border-color: #aaa;
-}
-
+/* Tooltip */
 .adlx-tooltip {
   position: fixed;
+  min-width: 220px;
+  padding: 8px 12px;
   background: rgba(18, 18, 24, 0.97);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
-  padding: 8px 12px;
+  box-shadow: 0 4px 16px var(--adlx-shadow-60);
   font-size: 16px;
   font-family: 'JetBrains Mono', monospace;
-  color: #ccc;
   line-height: 1.7;
+  color: var(--adlx-text-muted);
   pointer-events: none;
   z-index: 99999;
-  min-width: 220px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
   white-space: pre;
 }
 
 .adlx-tooltip-title {
-  color: #fff;
-  font-weight: 700;
-  font-size: 17px;
   margin-bottom: 4px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   padding-bottom: 3px;
+  color: var(--adlx-white);
+  font-size: 17px;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .adlx-tooltip-row {
@@ -672,46 +478,125 @@
 }
 
 .adlx-tooltip-key {
-  color: #888;
+  color: var(--adlx-text-subtle);
 }
 
 .adlx-tooltip-val {
-  color: #e8e8e8;
+  color: var(--adlx-text-primary);
   font-weight: 600;
 }
 
 .adlx-tooltip-note {
-  color: #666;
-  font-size: 15px;
   margin-top: 4px;
+  color: var(--adlx-text-faint);
+  font-size: 15px;
 }
 
-/* ---------------------------------------------------------------------------
-   Overlay mode — chip floats freely over the workflow canvas.
-   Works with both old and new ComfyUI menu systems.
-   --------------------------------------------------------------------------- */
-
-.adlx-monitor-bar.adlx-overlay-mode {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 9999;
-  cursor: grab;
-  padding: 4px 6px;
-  border-radius: 999px;
-  background: rgba(18, 18, 24, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 6px 24px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+/* About */
+.adlx-about {
+  max-width: 520px;
+  padding: 4px 0 2px;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--adlx-text-muted);
 }
 
-.adlx-monitor-bar.adlx-overlay-mode.is-dragging {
-  cursor: grabbing;
-  box-shadow:
-    0 12px 36px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+/* REVIEW: current JS creates this structural wrapper, but the current UI relies on inherited styling only */
+.adlx-about-intro {
+  color: inherit;
 }
 
+.adlx-about-highlight {
+  color: var(--adlx-accent-teal);
+  font-weight: 600;
+}
+
+.adlx-about-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+  border-top: 1px solid #333;
+  padding-top: 10px;
+}
+
+.adlx-about-version,
+.adlx-about-github {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.adlx-about-version {
+  gap: 0;
+  overflow: hidden;
+}
+
+.adlx-about-version-label {
+  background: var(--adlx-neutral-555);
+  color: var(--adlx-white);
+  padding: 4px 7px;
+}
+
+.adlx-about-version-value {
+  background: #4caf50;
+  color: var(--adlx-white);
+  padding: 4px 7px;
+}
+
+.adlx-about-github {
+  gap: 5px;
+  padding: 4px 10px;
+  background: #24292e;
+  color: var(--adlx-white);
+  text-decoration: none;
+  transition: background .15s;
+}
+
+.adlx-about-github-icon {
+  flex-shrink: 0;
+}
+
+/* REVIEW: current JS fills this text node, but the current UI relies on inherited anchor styling only */
+.adlx-about-github-label {
+  color: inherit;
+}
+
+/* State / interaction modifiers */
+.adlx-dock-label:hover {
+  background: var(--adlx-surface-white-08);
+}
+
+.adlx-dock-target.is-dock-hover {
+  border-color: rgba(255, 255, 255, 0.8);
+  opacity: 1;
+}
+
+.adlx-floating-panel.is-dragging {
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+}
+
+.adlx-panel-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--adlx-white);
+}
+
+.adlx-panel-tab:hover {
+  background: var(--adlx-surface-white-08);
+  color: var(--adlx-text-primary);
+}
+
+.adlx-panel-tab.is-active {
+  background: rgba(54, 207, 201, 0.16);
+  border-color: rgba(54, 207, 201, 0.35);
+  color: #e8fdfc;
+}
+
+.adlx-about-github:hover {
+  background: #444d56;
+}

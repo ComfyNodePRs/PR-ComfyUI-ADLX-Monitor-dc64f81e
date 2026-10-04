@@ -2,11 +2,11 @@
 providers/amd.py — AMD GPU hardware provider.
 
 Windows telemetry : ADLXPybind (ADLX)
-Linux telemetry   : rocm_smi
+Linux telemetry   : AMD SMI (amdsmi), with rocm_smi fallback
 PyTorch stats     : torch.cuda.memory_allocated / memory_reserved
 
 On Windows, ADLX is the preferred telemetry source for AMD GPUs.
-On ROCm environments, rocm_smi remains the fallback provider.
+On Linux/ROCm, AMD SMI is preferred with rocm_smi as fallback.
 """
 
 import logging
@@ -35,30 +35,33 @@ class AMDProvider(BaseGPUProvider):
     """
     Hardware provider for AMD GPUs.
 
-    Uses ADLX on Windows and rocm_smi on ROCm environments.
-    Falls back to basic torch.cuda stats if no vendor telemetry is available.
+    Uses ADLX on Windows and AMD SMI / rocm_smi on Linux/ROCm.
+    PyTorch provides allocator statistics when available.
 
-    When multiple AMD GPUs are present, the GPU with the largest VRAM is chosen.
     """
 
     GPU_VENDOR = "amd"
 
     def __init__(self, interval_ms: int = 1000):
-        self._adlx_ok      = False
-        self._rocm_ok      = False
-        self._torch_ok     = False
-        self._psutil_ok    = False
-        self._device_index = 0
-        self._is_admin     = _is_admin()
-        self._cpu_model    = ""
-        self._cpu_threads  = 0
-        self._adlx         = None
-        self._adlx_helper  = None
-        self._adlx_system  = None
-        self._adlx_perf    = None
-        self._adlx_gpu     = None
+        self._amdsmi_ok     = False
+        self._adlx_ok       = False
+        self._rocm_ok       = False
+        self._torch_ok      = False
+        self._psutil_ok     = False
+        self._device_index  = 0
+        self._is_admin      = _is_admin()
+        self._cpu_model     = ""
+        self._cpu_threads   = 0
+        self._amdsmi        = None
+        self._amdsmi_handle = None
+        self._adlx          = None
+        self._adlx_helper   = None
+        self._adlx_system   = None
+        self._adlx_perf     = None
+        self._adlx_gpu      = None
 
         self._init_adlx()
+        self._init_amdsmi()
         self._init_rocm()
         self._check_torch()
         self._check_psutil()
@@ -115,20 +118,56 @@ class AMDProvider(BaseGPUProvider):
         except Exception as exc:
             logger.warning(f"ADLXMonitor: ADLX init error — {exc}")
 
+    def _init_amdsmi(self) -> None:
+        """Initialize AMD SMI on Linux when ADLX is unavailable."""
+        if self._adlx_ok:
+            return
+
+        try:
+            import amdsmi
+
+            amdsmi.amdsmi_init()
+            handles = amdsmi.amdsmi_get_processor_handles()
+
+            if not handles:
+                logger.warning(
+                    "ADLXMonitor: amdsmi initialized but no AMD GPUs found."
+                )
+                return
+
+            self._amdsmi = amdsmi
+            self._amdsmi_handle = handles[0]
+            self._amdsmi_ok = True
+
+            logger.info(
+                "ADLXMonitor: amdsmi OK — %d AMD GPU(s) detected.",
+                len(handles),
+            )
+
+        except ImportError:
+            logger.info(
+                "ADLXMonitor: amdsmi not installed — "
+                "run `pip install amdsmi` to enable Linux AMD support. "
+                "This plugin does not auto-install Linux telemetry backends."
+            )
+        except Exception as exc:
+            logger.warning(f"ADLXMonitor: amdsmi init error — {exc}")
+
     def _init_rocm(self) -> None:
-        """Initialise ROCm SMI and grab the device handle for GPU 0."""
+        """Initialise ROCm SMI as a fallback AMD telemetry backend."""
         if self._adlx_ok:
             return
         try:
             import rocm_smi
-            rocm_smi.initializeRsmiTracking(0)
+            rocm_smi.initializeRsmiTracking(self._device_index)
             self._rocm_ok = True
-            name = rocm_smi.getCardName(0)
-            logger.info(f"ADLXMonitor: rocm_smi OK — device[0] = {name!r}")
+            name = rocm_smi.getCardName(self._device_index)
+            logger.info(f"ADLXMonitor: rocm_smi OK — device[{self._device_index}] = {name!r}")
         except ImportError:
             logger.warning(
                 "ADLXMonitor: rocm_smi not installed — "
-                "run `pip install rocm_smi_lib` to enable full AMD support."
+                "run `pip install rocm_smi_lib` to enable full AMD support. "
+                "This plugin does not auto-install Linux telemetry backends."
             )
         except Exception as exc:
             logger.warning(f"ADLXMonitor: rocm_smi init error — {exc}")
@@ -140,8 +179,9 @@ class AMDProvider(BaseGPUProvider):
             if torch.cuda.is_available():
                 self._torch_ok = True
                 logger.info(
-                    f"ADLXMonitor: torch.cuda OK (AMD), "
-                    f"device count={torch.cuda.device_count()}"
+                    f"ADLXMonitor: AMDProvider started "
+                    f"(adlx={self._adlx_ok}, amdsmi={self._amdsmi_ok}, "
+                    f"rocm={self._rocm_ok}, torch={self._torch_ok})"
                 )
             else:
                 logger.warning("ADLXMonitor: torch.cuda not available.")
@@ -192,12 +232,21 @@ class AMDProvider(BaseGPUProvider):
                 return self._adlx_gpu.Name()
             except Exception:
                 pass
+
+        if self._amdsmi_ok and self._amdsmi_handle is not None:
+            try:
+                info = self._amdsmi.amdsmi_get_gpu_asic_info(self._amdsmi_handle)
+                return str(info.get("market_name", "AMD GPU"))
+            except Exception:
+                pass
+
         if self._rocm_ok:
             try:
                 import rocm_smi
-                return rocm_smi.getCardName(0)
+                return rocm_smi.getCardName(self._device_index)
             except Exception:
                 pass
+
         return "AMD GPU"
 
     def _read_vram(self, support: Optional[Any] = None, metrics: Optional[Any] = None) -> Tuple[float, float, float]:
@@ -208,6 +257,18 @@ class AMDProvider(BaseGPUProvider):
                 used_mb = self._read_adlx_metric(support, metrics, "IsSupportedGPUVRAM", "GPUVRAM", 0.0)
                 total_gb = total_mb / 1024.0
                 used_gb = used_mb / 1024.0
+                free_gb = max(total_gb - used_gb, 0.0)
+                return free_gb, total_gb, used_gb
+            except Exception:
+                pass
+        if self._amdsmi_ok and self._amdsmi_handle is not None:
+            try:
+                vram = self._amdsmi.amdsmi_get_gpu_vram_usage(
+                    self._amdsmi_handle
+                )
+                gb = 1024 ** 3
+                total_gb = float(vram.get("vram_total", 0)) / gb
+                used_gb = float(vram.get("vram_used", 0)) / gb
                 free_gb = max(total_gb - used_gb, 0.0)
                 return free_gb, total_gb, used_gb
             except Exception:
@@ -248,12 +309,18 @@ class AMDProvider(BaseGPUProvider):
         """Return GPU utilisation % via rocm_smi."""
         if self._adlx_ok:
             return self._read_adlx_metric(support, metrics, "IsSupportedGPUUsage", "GPUUsage", 0.0)
+        if self._amdsmi_ok and self._amdsmi_handle is not None:
+            try:
+                activity = self._amdsmi.amdsmi_get_gpu_activity(self._amdsmi_handle)
+                return float(activity.get("gfx_activity", 0.0))
+            except Exception:
+                return 0.0
         if not self._rocm_ok:
             return 0.0
         try:
             import rocm_smi
             # GPU busy percentage
-            return float(rocm_smi.getGpuBusyVdev(0))
+            return float(rocm_smi.getGpuBusyVdev(self._device_index))
         except Exception:
             return 0.0
 
@@ -261,12 +328,21 @@ class AMDProvider(BaseGPUProvider):
         """Return current GPU clock in MHz via rocm_smi."""
         if self._adlx_ok:
             return self._read_adlx_metric(support, metrics, "IsSupportedGPUClockSpeed", "GPUClockSpeed", 0.0)
+        if self._amdsmi_ok and self._amdsmi_handle is not None:
+            try:
+                clk = self._amdsmi.amdsmi_get_clock_info(
+                    self._amdsmi_handle,
+                    self._amdsmi.AmdSmiClkType.GFX,
+                )
+                return float(clk.get("cur_clk", 0.0))
+            except Exception:
+                return 0.0
         if not self._rocm_ok:
             return 0.0
         try:
             import rocm_smi
             # SCLK (system clock) in MHz
-            sclk = rocm_smi.getSingleClockSpeed(0)
+            sclk = rocm_smi.getSingleClockSpeed(self._device_index)
             if isinstance(sclk, str):
                 # Some versions return string like "2100 MHz"
                 sclk = int(sclk.split()[0])
@@ -278,12 +354,22 @@ class AMDProvider(BaseGPUProvider):
         """Return GPU temperature in °C via rocm_smi."""
         if self._adlx_ok:
             return self._read_adlx_metric(support, metrics, "IsSupportedGPUTemperature", "GPUTemperature", -1.0)
+        if self._amdsmi_ok and self._amdsmi_handle is not None:
+            try:
+                temp = self._amdsmi.amdsmi_get_temp_metric(
+                    self._amdsmi_handle,
+                    self._amdsmi.AmdSmiTemperatureType.EDGE,
+                    self._amdsmi.AmdSmiTemperatureMetric.CURRENT,
+                )
+                return float(temp)
+            except Exception:
+                return -1.0
         if not self._rocm_ok:
             return -1.0
         try:
             import rocm_smi
             # Temperature in Celsius
-            return float(rocm_smi.getTempVdev(0))
+            return float(rocm_smi.getTempVdev(self._device_index))
         except Exception:
             return -1.0
 
@@ -309,15 +395,29 @@ class AMDProvider(BaseGPUProvider):
             if chip_power >= 0.0:
                 return chip_power, chip_power, True
             return -1.0, 0.0, False
+        if self._amdsmi_ok and self._amdsmi_handle is not None:
+            try:
+                power = self._amdsmi.amdsmi_get_power_info(self._amdsmi_handle)
+                # Field names vary across amdsmi versions (5.7 vs 7.x)
+                power_w = power.get("current_socket_power")
+                if power_w is None:
+                    power_w = power.get("average_socket_power")
+                power_w = float(power_w) if power_w is not None else -1.0
+                tgp_w = float(power.get("power_limit", 0.0) or 0.0)
+                if power_w >= 0.0:
+                    return power_w, tgp_w, True
+                return -1.0, tgp_w, False
+            except Exception:
+                return -1.0, 0.0, False
         if not self._rocm_ok:
             return -1.0, 0.0, False
         try:
             import rocm_smi
             # Power in Watts
-            power_w = float(rocm_smi.getPowerVdev(0))
+            power_w = float(rocm_smi.getPowerVdev(self._device_index))
             # TDP (average power) - fallback to current if not available
             try:
-                tgp_w = float(rocm_smi.getPowerCapVdev(0))
+                tgp_w = float(rocm_smi.getPowerCapVdev(self._device_index))
             except Exception:
                 tgp_w = power_w  # Use current as estimate
             return power_w, tgp_w, True
@@ -333,7 +433,7 @@ class AMDProvider(BaseGPUProvider):
         snap = GPUSnapshot(gpu_vendor=self.GPU_VENDOR)
         snap.is_admin = self._is_admin
 
-        if not self._adlx_ok and not self._rocm_ok and not self._torch_ok:
+        if not self._adlx_ok and not self._amdsmi_ok and not self._rocm_ok and not self._torch_ok:
             snap.error = "AMD telemetry unavailable"
         else:
             try:

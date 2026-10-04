@@ -13,13 +13,12 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 import {
-  buildPanel, mountPanel, togglePanel,
+  buildPanel, createFromSkeleton, mountPanel, togglePanel,
   renderPanel, setActivePanelTab,
   history, pushHistoryValue,
 } from "./adlx_panel.js";
 
 import {
-  calcPrediction, getPredModels,
   applyModelHook, schedulePredictor,
 } from "./adlx_predictor.js";
 
@@ -28,7 +27,7 @@ import {
 // ---------------------------------------------------------------------------
 
 const NS      = "ADLX_Mon";
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const GITHUB  = "https://github.com/zvonac99/ComfyUI-ADLX-Monitor";
 const GITHUB_LABEL = "GitHub";
 const S = {
@@ -36,10 +35,70 @@ const S = {
   showBarValues: `${NS}.ShowBarValues`,
   fontSize:      `${NS}.FontSize`,
   refreshMs:     `${NS}.RefreshInterval`,
-  uiMode:        `${NS}.UiMode`,
 };
 
-const CHIP_POS_KEY = `${NS}.ChipPosition`;
+const CHIP_POS_KEY = `${NS}.ChipState`;
+
+// ---------------------------------------------------------------------------
+// Skeleton HTML templates for the About panel and the top-bar chip
+// ---------------------------------------------------------------------------
+
+const ABOUT_SKELETON = `
+  <div class="adlx-about">
+    <div class="adlx-about-intro">
+      This fork focuses on AMD monitoring for ComfyUI, with ADLX as the primary Windows
+      telemetry path and ROCm as the secondary fallback. Instead of chasing every GPU stack,
+      it narrows scope to make the AMD path dependable.<br><br>
+
+      <span class="adlx-about-highlight">Highlight:</span>
+      Workflow VRAM prediction, a compact top-bar chip, a floating detail panel, and clearer
+      AMD telemetry diagnostics before you launch a run.
+    </div>
+
+    <div class="adlx-about-bar">
+      <span class="adlx-about-version">
+        <span class="adlx-about-version-label">Version</span>
+        <span class="adlx-about-version-value"></span>
+      </span>
+
+      <a class="adlx-about-github"
+         target="_blank"
+         rel="noopener noreferrer">
+        <svg class="adlx-about-github-icon"
+             width="14"
+             height="14"
+             viewBox="0 0 16 16"
+             fill="currentColor"
+             aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38
+          0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52
+          -.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07
+          -1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12
+          0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82
+          2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95
+          .29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8
+          c0-4.42-3.58-8-8-8z"/>
+        </svg>
+
+        <span class="adlx-about-github-label"></span>
+      </a>
+    </div>
+  </div>
+`;
+
+const BAR_SKELETON = `
+  <div class="adlx-dock-anchor">
+    <span class="adlx-dock-label">ADLX</span>
+
+    <div class="adlx-dock-target">ADLX Monitor</div>
+
+    <div class="adlx-monitor-chip">
+      <div class="adlx-drag-handle"
+           aria-label="Drag ADLX Monitor">⋮⋮</div>
+      <span class="adlx-value"></span>
+    </div>
+  </div>
+`;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -49,6 +108,12 @@ function getSetting(id, def) {
   try { const v = app.extensionManager?.setting?.get(id); if (v !== undefined) return v; } catch (_) {}
   try { return app.ui.settings.getSettingValue(id, def); } catch (_) {}
   return def;
+}
+
+function hookPredictorNode(node) {
+  applyModelHook(node, () =>
+    schedulePredictor(() => renderPanel(_snap))
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -105,28 +170,6 @@ function makeProviderModeSelectType() {
       { label: "Force AMD",  value: "force-amd" },
     ];
     const normalized = value || "auto";
-    options.forEach(optData => {
-      const opt = document.createElement("option");
-      opt.value       = optData.value;
-      opt.textContent = optData.label;
-      if (normalized === optData.value) opt.selected = true;
-      sel.appendChild(opt);
-    });
-    sel.addEventListener("change", () => setter(sel.value));
-    return sel;
-  };
-}
-
-function makeUiModeSelectType() {
-  return (_name, setter, value) => {
-    const sel = document.createElement("select");
-    sel.style.cssText = "background:#2a2a2a;border:1px solid #555;border-radius:4px;" +
-                        "color:inherit;padding:3px 8px;font-size:inherit;cursor:pointer;";
-    const options = [
-      { label: "Top Bar (new menu)", value: "top-bar" },
-      { label: "Floating Overlay",   value: "overlay"  },
-    ];
-    const normalized = value || "top-bar";
     options.forEach(optData => {
       const opt = document.createElement("option");
       opt.value       = optData.value;
@@ -240,11 +283,16 @@ function buildChipTooltip(snap) {
 // Chip position persistence + drag  (Overlay mode)
 // ---------------------------------------------------------------------------
 
-function saveChipPosition(left, top) {
-  try { localStorage.setItem(CHIP_POS_KEY, JSON.stringify({ left, top })); } catch (_) {}
+function saveChipState(left, top, isDocked) {
+  try {
+    localStorage.setItem(
+      CHIP_POS_KEY,
+      JSON.stringify({ left, top, isDocked })
+    );
+  } catch (_) {}
 }
 
-function applyChipPosition(bar, left, top) {
+function applyChipState(bar, left, top) {
   const w    = bar.offsetWidth  || 200;
   const h    = bar.offsetHeight || 36;
   const maxL = Math.max(8, window.innerWidth  - w - 8);
@@ -257,126 +305,351 @@ function applyChipPosition(bar, left, top) {
   bar.style.right  = "auto";
 }
 
-function restoreChipPosition(bar) {
+function getChipState() {
   try {
     const raw = localStorage.getItem(CHIP_POS_KEY);
     if (!raw) return false;
-    const { left, top } = JSON.parse(raw);
-    if (typeof left !== "number" || typeof top !== "number") return false;
-    applyChipPosition(bar, left, top);
-    return true;
+
+    const { left, top, isDocked } = JSON.parse(raw);
+
+    if (
+      typeof left !== "number" ||
+      typeof top !== "number" ||
+      typeof isDocked !== "boolean"
+    ) {
+      return false;
+    }
+
+    return { left, top, isDocked };
   } catch (_) {}
   return false;
 }
 
-function enableChipDrag(bar) {
+function restoreChipState(bar) {
+  const state = getChipState();
+  if (!state) return false;
+
+  applyChipState(bar, state.left, state.top);
+
+  return state;
+}
+
+function updateFloatingChipBottom() {
+  if (isDocked || !_chip?.el) return;
+
+  const state = getChipState();
+  if (!state || state.isDocked) return;
+
+  const bottomBar = document.querySelector(".comfyui-body-bottom");
+  if (!bottomBar) return;
+
+  applyChipState(_chip.el, state.left, state.top);
+
+  const chipRect = _chip.el.getBoundingClientRect();
+  const bottomRect = bottomBar.getBoundingClientRect();
+  const gap = 20;
+
+  const overlap = chipRect.bottom - (bottomRect.top - gap);
+
+  if (overlap > 0) {
+    _chip.el.style.top = `${chipRect.top - overlap}px`;
+  }
+}
+
+function enableChipDrag(chip) {
+
   let dragState = null;
 
   const onPointerMove = (e) => {
+
     if (!dragState) return;
+
     const dx = e.clientX - dragState.startX;
     const dy = e.clientY - dragState.startY;
+
     if (!dragState.hasMoved && Math.hypot(dx, dy) < 4) return;
+
     dragState.hasMoved = true;
-    bar.classList.add("is-dragging");
-    applyChipPosition(bar, e.clientX - dragState.offsetX, e.clientY - dragState.offsetY);
+
+    if (isDocked) {
+      undockChip();
+    }
+
+    applyChipState(
+      chip,
+      e.clientX - dragState.offsetX,
+      e.clientY - dragState.offsetY
+    );
+
+     detectDockTarget(chip);
+
+     const dockHit = isChipOverDockTarget(chip);
+
+    _dockTarget.classList.toggle("is-dock-hover", dockHit);
   };
 
   const stopDrag = () => {
     if (!dragState) return;
+
     const wasDragging = dragState.hasMoved;
     dragState = null;
-    bar.classList.remove("is-dragging");
-    window.removeEventListener("pointermove",   onPointerMove);
-    window.removeEventListener("pointerup",     stopDrag);
+
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", stopDrag);
     window.removeEventListener("pointercancel", stopDrag);
-    // Save position only after a real drag — never during click or initial layout.
+
     if (wasDragging) {
-      const rect = bar.getBoundingClientRect();
-      saveChipPosition(rect.left, rect.top);
+      const dockHit = isChipOverDockTarget(chip);
+
+      if (dockHit) {
+        dockChip();
+      } else {
+        const rect = chip.getBoundingClientRect();
+        saveChipState(rect.left, rect.top, false);
+      }
+
+      _dockTarget.classList.remove("is-dock-hover");
+      _dockTarget.style.display = "none";
     }
+
   };
 
-  bar.addEventListener("pointerdown", (e) => {
+  const handle = chip.querySelector(".adlx-drag-handle");
+  if (!handle) return;
+
+  handle.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
-    if (e.target.closest("button, a")) return;
-    const rect = bar.getBoundingClientRect();
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = chip.getBoundingClientRect();
+
     dragState = {
-      offsetX:  e.clientX - rect.left,
-      offsetY:  e.clientY - rect.top,
-      startX:   e.clientX,
-      startY:   e.clientY,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      startX: e.clientX,
+      startY: e.clientY,
       hasMoved: false,
     };
-    window.addEventListener("pointermove",   onPointerMove);
-    window.addEventListener("pointerup",     stopDrag);
+
+    handle.setPointerCapture?.(e.pointerId);
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", stopDrag);
     window.addEventListener("pointercancel", stopDrag);
   });
-  // No window resize handler — avoids corrupting saved position during initial layout.
-  // (The panel uses the same approach and works correctly.)
 }
 
 // ---------------------------------------------------------------------------
-// Toolbar chip
+// Build top-bar chip and About panel
 // ---------------------------------------------------------------------------
 
-let _bar  = null;
 let _chip = null;
+let _dockAnchor = null;
+let _dockTarget = null;
+
+function buildAbout() {
+
+  const wrap = createFromSkeleton(ABOUT_SKELETON);
+
+  wrap.querySelector(".adlx-about-version-value").textContent = VERSION;
+
+  const ghBtn = wrap.querySelector(".adlx-about-github");
+
+  ghBtn.href = GITHUB;
+
+  ghBtn.querySelector(".adlx-about-github-label").textContent = GITHUB_LABEL;
+
+  return wrap;
+}
 
 function buildBar() {
-  const bar     = document.createElement("div");
-  bar.id        = "adlx-bar";
-  bar.className = "adlx-monitor-bar";
 
-  const chipEl     = document.createElement("div");
-  chipEl.className = "adlx-monitor-chip";
-  const valEl      = document.createElement("span");
-  valEl.className   = "adlx-value";
-  valEl.textContent = "ADLX";
-  chipEl.appendChild(valEl);
-  _chip = { el: chipEl, valEl };
+  const anchorEl = createFromSkeleton(BAR_SKELETON);
 
-  _bar = bar;
-  bar.appendChild(chipEl);
-  chipEl.addEventListener("click",      () => togglePanel(undefined, chipEl));
-  chipEl.addEventListener("mouseenter", () => { if (_snap) showTooltip(chipEl, buildChipTooltip(_snap)); });
-  chipEl.addEventListener("mousemove",  () => { if (_tipTarget === chipEl && _snap) positionTooltip(chipEl); });
-  chipEl.addEventListener("mouseleave", hideTooltip);
+  const dockTarget = anchorEl.querySelector(".adlx-dock-target");
+  const chipEl = anchorEl.querySelector(".adlx-monitor-chip");
+  const handleEl = anchorEl.querySelector(".adlx-drag-handle");
+  const valEl = anchorEl.querySelector(".adlx-value");
 
-  return bar;
+  dockTarget.style.display = "none";
+
+  _dockAnchor = anchorEl;
+  _dockTarget = dockTarget;
+
+  _chip = {
+    el: chipEl,
+    valEl,
+    handleEl,
+  };
+
+  handleEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+  });
+
+  valEl.addEventListener("click", () => togglePanel(undefined, chipEl));
+
+  valEl.addEventListener("mouseenter", () => {
+    if (_snap) showTooltip(chipEl, buildChipTooltip(_snap));
+  });
+
+  valEl.addEventListener("mousemove", () => {
+    if (_tipTarget === chipEl && _snap) positionTooltip(chipEl);
+  });
+
+  valEl.addEventListener("mouseleave", hideTooltip);
+
+  return anchorEl;
 }
 
+function clearChipPosition(chip) {
+  chip.style.position = "";
+  chip.style.left = "";
+  chip.style.top = "";
+  chip.style.right = "";
+  chip.style.bottom = "";
+}
+
+/* Mount ADLX bar according to persisted dock state. */
 function mountBar(bar) {
-  const mode       = getSetting(S.uiMode, "top-bar");
-  const hasNewMenu = !!app.menu?.settingsGroup?.element;
+  bar.classList.remove("adlx-overlay-mode");
+  bar.style.cssText = "";
 
-  if (mode === "top-bar" && hasNewMenu) {
-    bar.classList.remove("adlx-overlay-mode");
-    bar.style.cssText = "";
-    app.menu.settingsGroup.element.before(bar);
-  } else {
-    bar.classList.add("adlx-overlay-mode");
-    document.body.appendChild(bar);
-    if (!bar._dragEnabled) {
-      enableChipDrag(bar);
-      bar._dragEnabled = true;
-    }
-    // Use rAF so the bar is rendered and has correct offsetWidth/Height before
-    // we compute the clamped position.
-    requestAnimationFrame(() => {
-      if (!restoreChipPosition(bar)) {
-        const w = bar.offsetWidth  || 200;
-        const h = bar.offsetHeight || 36;
-        applyChipPosition(bar, window.innerWidth - w - 16, window.innerHeight - h - 20);
-      }
-    });
+  // Put the ADLX anchor into the top bar.
+  if (_dockAnchor) {
+    app.menu.settingsGroup.element.before(_dockAnchor);
   }
+
+  // Enable dragging regardless of the current dock state.
+  if (!_chip.el._dragEnabled) {
+    enableChipDrag(_chip.el);
+    _chip.el._dragEnabled = true;
+  }
+
+  requestAnimationFrame(() => {
+    const state = restoreChipState(_chip.el);
+    // No saved state = first launch.
+    // Default state is docked.
+    if (!state) {
+      isDocked = true;
+
+      _dockTarget.replaceWith(_chip.el);
+
+      clearChipPosition(_chip.el);
+
+      return;
+    }
+
+    if (state.isDocked) {
+      isDocked = true;
+
+      _dockTarget.replaceWith(_chip.el);
+
+      clearChipPosition(_chip.el);
+
+      return;
+    }
+
+    // Restored floating state.
+    isDocked = false;
+
+    document.body.appendChild(_chip.el);
+
+    _chip.el.style.position = "fixed";
+
+    applyChipState(
+      _chip.el,
+      state.left,
+      state.top
+    );
+
+  });
 }
 
-function remountBar(_newMode) {
-  if (!_bar) return;
-  _bar.parentNode?.removeChild(_bar);
-  mountBar(_bar);
+function observeBottomBar() {
+  const bottomBar = document.querySelector(".comfyui-body-bottom");
+
+  if (!bottomBar) return;
+
+  const bottomObserver = new ResizeObserver(() => {
+    updateFloatingChipBottom();
+  });
+
+  bottomObserver.observe(bottomBar);
+}
+// ---------------------------------------------------------------------------
+// Docker bar chip management
+// ---------------------------------------------------------------------------
+let isDocked = true;
+let _pendingUndockPosition = false;
+
+function dockChip() {
+
+  if (isDocked) return;
+  _dockTarget.replaceWith(_chip.el);
+
+  clearChipPosition(_chip.el);
+
+  isDocked = true;
+  saveChipState(0, 0, true);
+}
+
+function undockChip() {
+  if (!isDocked) return;
+  _pendingUndockPosition = true;
+
+ _chip.el.replaceWith(_dockTarget);
+  document.body.appendChild(_chip.el);
+
+  _chip.el.style.position = "fixed";
+
+  if (!_chip.el._dragEnabled) {
+    enableChipDrag(_chip.el);
+    _chip.el._dragEnabled = true;
+  }
+
+  isDocked = false;
+}
+
+function detectDockTarget(chip) {
+  if (!_dockTarget) return;
+
+  const rect = chip.getBoundingClientRect();
+  const topBar = _dockAnchor;
+
+  if (!topBar) return;
+
+  const barRect = topBar.getBoundingClientRect();
+
+  const activationDistance = 200;
+
+  const nearTopBar =
+    rect.top <= barRect.bottom + activationDistance;
+
+  _dockTarget.style.display = nearTopBar
+    ? "inline-flex"
+    : "none";
+}
+
+function isChipOverDockTarget(chip) {
+  if (!_dockTarget) return false;
+  if (_dockTarget.style.display === "none") return false;
+
+  const chipRect = chip.getBoundingClientRect();
+  const targetRect = _dockTarget.getBoundingClientRect();
+
+  const hitLeft   = targetRect.left - 10;
+  const hitRight  = targetRect.right + 10;
+  const hitTop    = targetRect.top;
+  const hitBottom = targetRect.bottom + 10;
+
+  return (
+    chipRect.right  >= hitLeft &&
+    chipRect.left   <= hitRight &&
+    chipRect.bottom >= hitTop &&
+    chipRect.top    <= hitBottom
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -391,7 +664,7 @@ function renderToolbarChip(snap) {
   if (!snap) {
     _chip.el.classList.remove("adlx-error-state");
     _chip.el.title        = "";
-    _chip.valEl.innerHTML = `<span class="adlx-chip-row"><span class="adlx-chip-brand">ADLX</span></span>`;
+    _chip.valEl.innerHTML = `<span class="adlx-chip-row"></span>`;
     _chip.valEl.className = "adlx-value";
     return;
   }
@@ -401,7 +674,6 @@ function renderToolbarChip(snap) {
     _chip.el.title        = snap.error;
     _chip.valEl.innerHTML =
       `<span class="adlx-chip-row">` +
-      `<span class="adlx-chip-brand">ADLX</span>` +
       `<span class="adlx-chip-status adlx-chip-status-error">ERROR</span>` +
       `</span>`;
     _chip.valEl.className = "adlx-value";
@@ -415,7 +687,7 @@ function renderToolbarChip(snap) {
   const providerBadge = `<span class="adlx-chip-status adlx-chip-status-provider">${provider}</span>`;
 
   if (!getSetting(S.showBarValues, true)) {
-    _chip.valEl.innerHTML = `<span class="adlx-chip-row"><span class="adlx-chip-brand">ADLX</span>${providerBadge}</span>`;
+    _chip.valEl.innerHTML = `<span class="adlx-chip-row">${providerBadge}</span>`;
     _chip.valEl.className = "adlx-value";
     return;
   }
@@ -436,7 +708,6 @@ function renderToolbarChip(snap) {
 
   _chip.valEl.innerHTML =
     `<span class="adlx-chip-row">` +
-    `<span class="adlx-chip-brand">ADLX</span>` +
     providerBadge +
     `<span class="adlx-chip-metric adlx-chip-metric-cpu">${cpuIcon}<span>${cpu}%</span></span>` +
     `<span class="adlx-chip-metric adlx-chip-metric-ram">${ramIcon}<span class="adlx-chip-stack"><span>${ramUsed}/${ramTotal}G</span><span class="adlx-chip-mini-track"><span class="adlx-chip-mini-fill adlx-chip-mini-fill-ram" style="width:${ramRatio.toFixed(1)}%"></span></span></span></span>` +
@@ -451,6 +722,19 @@ function renderSnap(snap) {
   pushHistoryValue(history.ramUsedGb,     Number(snap.ram_used_gb         ?? 0));
   pushHistoryValue(history.gpuVramUsedGb, Number(snap.vram_driver_used_gb ?? 0));
   renderToolbarChip(snap);
+
+  if (_pendingUndockPosition && !isDocked) {
+    requestAnimationFrame(() => {
+      applyChipState(
+        _chip.el,
+        window.innerWidth - (_chip.el.offsetWidth || 200) - 16,
+        window.innerHeight - (_chip.el.offsetHeight || 36) - 20
+      );
+
+      _pendingUndockPosition = false;
+    });
+  }
+
   renderPanel(snap);
   applyVisibility();
 }
@@ -510,58 +794,7 @@ app.registerExtension({
     app.ui.settings.addSetting({
       id: `${NS}.About`,
       name: "About",
-      type: (_name, _setter, _value) => {
-        const wrap = document.createElement("div");
-        wrap.style.cssText =
-          "line-height:1.7;color:#ccc;font-size:15px;padding:4px 0 2px;max-width:520px;";
-        wrap.innerHTML =
-          `This fork focuses on AMD monitoring for ComfyUI, with ADLX as the primary Windows ` +
-          `telemetry path and ROCm as the secondary fallback. Instead of chasing every GPU stack, ` +
-          `it narrows scope to make the AMD path dependable.<br><br>` +
-          `<span style="color:#36cfc9;font-weight:600;">Highlight:</span> ` +
-          `Workflow VRAM prediction, a compact top-bar chip, a floating detail panel, and clearer ` +
-          `AMD telemetry diagnostics before you launch a run.`;
-
-        const bar = document.createElement("div");
-        bar.style.cssText =
-          "display:flex;align-items:center;justify-content:flex-end;gap:8px;" +
-          "margin-top:16px;flex-wrap:wrap;border-top:1px solid #333;padding-top:10px;";
-
-        const verBadge = document.createElement("span");
-        verBadge.style.cssText =
-          "display:inline-flex;align-items:center;gap:0;border-radius:4px;overflow:hidden;" +
-          "font-size:12px;font-weight:600;line-height:1;";
-        verBadge.innerHTML =
-          `<span style="background:#555;color:#fff;padding:4px 7px;">Version</span>` +
-          `<span style="background:#4caf50;color:#fff;padding:4px 7px;">${VERSION}</span>`;
-
-        const ghBtn = document.createElement("a");
-        ghBtn.href   = GITHUB;
-        ghBtn.target = "_blank";
-        ghBtn.rel    = "noopener noreferrer";
-        ghBtn.style.cssText =
-          "display:inline-flex;align-items:center;gap:5px;padding:4px 10px;" +
-          "background:#24292e;color:#fff;border-radius:4px;font-size:12px;font-weight:600;" +
-          "text-decoration:none;line-height:1;transition:background .15s;";
-        ghBtn.onmouseenter = () => { ghBtn.style.background = "#444d56"; };
-        ghBtn.onmouseleave = () => { ghBtn.style.background = "#24292e"; };
-        ghBtn.innerHTML =
-          `<svg width="14" height="14" viewBox="0 0 16 16" fill="#fff" style="flex-shrink:0;">` +
-          `<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38` +
-          `0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52` +
-          `-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07` +
-          `-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12` +
-          `0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82` +
-          ` 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95` +
-          `.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8` +
-          `c0-4.42-3.58-8-8-8z"/></svg>` +
-          `${GITHUB_LABEL}`;
-
-        bar.appendChild(verBadge);
-        bar.appendChild(ghBtn);
-        wrap.appendChild(bar);
-        return wrap;
-      },
+      type: () => buildAbout(),
       defaultValue: "",
       category: [NS, "\uE000About", "\uE000Introduction"],
     });
@@ -595,43 +828,39 @@ app.registerExtension({
       category: [NS, "\uE001General", "\uE005Bar Display"],
       onChange: applyVisibility,
     });
-    app.ui.settings.addSetting({
-      id: S.uiMode, name: "UI Mode",
-      tooltip: "Top Bar: chip in the new ComfyUI menu. Floating Overlay: draggable chip over the canvas — works with both old and new menu.",
-      type: makeUiModeSelectType(), defaultValue: "top-bar",
-      category: [NS, "\uE001General", "\uE003UI Mode"],
-      onChange: remountBar,
-    });
 
     const bar   = buildBar();
     const panel = buildPanel(() => togglePanel(false));
+
     mountBar(bar);
+    observeBottomBar();
     mountPanel(panel);
     setActivePanelTab("gpu");
     applyVisibility();
+    
     applyFontSize();
     setTimeout(applyFontSize, 0);
 
     api.addEventListener("message", onWsMessage);
     startPolling();
 
-    app.graph._nodes?.forEach(n => applyModelHook(n, () => schedulePredictor(() => renderPanel(_snap))));
+    app.graph._nodes?.forEach(hookPredictorNode);
     schedulePredictor(() => renderPanel(_snap));
   },
 
   nodeCreated(node) {
     setTimeout(() => {
-      applyModelHook(node, () => schedulePredictor(() => renderPanel(_snap)));
+      hookPredictorNode(node);
       schedulePredictor(() => renderPanel(_snap));
     }, 200);
   },
 
   loadedGraphNode(node) {
-    applyModelHook(node, () => schedulePredictor(() => renderPanel(_snap)));
+    hookPredictorNode(node);
   },
 
   async afterConfigureGraph() {
-    app.graph._nodes?.forEach(n => applyModelHook(n, () => schedulePredictor(() => renderPanel(_snap))));
+    app.graph._nodes?.forEach(hookPredictorNode);
     schedulePredictor(() => renderPanel(_snap));
   },
 });

@@ -41,12 +41,13 @@ This project is a focused fork of **ComfyUI-XPUSYS-Monitor**.
 
 <img src="screenshot/ADLX_Bar.png" width="1100" alt="ADLX top bar chip" />
 
-The chip can run in two modes, switchable via the **UI Mode** setting:
-
-- **Top Bar (new menu)** — embeds the chip into the ComfyUI top bar (default)
-- **Floating Overlay** — detaches the chip from the top bar and places it as a draggable pill anywhere on the canvas; works with both old and new ComfyUI menu systems
+The chip docks into the ComfyUI top bar by default. Grab its drag handle (`⋮⋮`) to undock it into a floating pill anywhere on the canvas — drag it back near the top bar to re-dock. This works with both old and new ComfyUI menu systems, and the docked/floating state plus position are saved between sessions.
 
 <img src="screenshot/ADLX_Overlay.png" width="1100" alt="ADLX floating overlay chip" />
+
+<img src="screenshot/Screenshot.gif" width="1100" alt="ADLX chip drag and drop demo" />
+
+While floating, the chip also tracks the bottom status bar and nudges itself upward if that bar would otherwise cover it.
 
 The top bar chip is the always-visible summary surface.
 
@@ -138,6 +139,12 @@ The chart above the cards provides a short rolling view of recent GPU activity.
 - **AMD on Windows** — primary path via `ADLXPybind` / ADLX
 - **AMD on ROCm** — secondary path via `rocm_smi`; optional install: `pip install rocm_smi_lib`
 - **Non-AMD systems** — not a target runtime for this fork; unsupported setups surface a configuration error instead of falling back to Intel or NVIDIA providers
+
+### Dependency Behavior by Platform
+
+- **Windows** — the plugin will try to auto-install missing common Python dependencies and the Windows ADLX binding (`ADLXPybind`) into the same Python interpreter that loads ComfyUI.
+- **Linux / ROCm** — the plugin only auto-installs common Python dependencies such as `psutil`. Linux AMD telemetry backends such as `amdsmi` and `rocm_smi_lib` are intentionally treated as manual dependencies.
+- **Why the split exists** — on Windows the goal is plug-and-play ADLX onboarding. On Linux, AMD telemetry stacks are usually managed more deliberately alongside the user's ROCm / driver environment, so the plugin does not try to guess or modify that setup automatically.
 
 ### Windows AMD Telemetry Flow
 
@@ -236,6 +243,15 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/zvonac99/ComfyUI-ADLX-Monitor.git
 ```
 
+### First Startup Behavior
+
+On first load, the plugin checks whether a small set of Python dependencies is importable in the current ComfyUI interpreter.
+
+- On **Windows**, missing `psutil` and `ADLXPybind` are auto-installed when possible.
+- On **Linux**, missing `psutil` may be auto-installed, but AMD telemetry packages are **not** auto-installed.
+
+If an automatic install fails, the plugin continues loading and surfaces the telemetry/backend problem through its normal provider error path instead of crashing the whole UI.
+
 ---
 
 ## Dependencies
@@ -244,15 +260,32 @@ git clone https://github.com/zvonac99/ComfyUI-ADLX-Monitor.git
 |---------|---------|
 | `psutil` | CPU / memory monitoring (required) |
 | `ADLXPybind` | Primary AMD telemetry backend on Windows |
-| `rocm_smi_lib` | AMD GPU monitoring — only needed on AMD ROCm systems; pip install rocm_smi_lib |
+| `amdsmi` | Preferred Linux AMD telemetry backend when available |
+| `rocm_smi_lib` | Linux/ROCm fallback telemetry backend |
 
 > **Note**: `torch` and `aiohttp` are provided by ComfyUI itself — no separate installation needed.
+
+Practical guidance:
+
+- **Windows users** normally do not need to preinstall `ADLXPybind`; the plugin will try to install it automatically if missing.
+- **Linux users** should treat AMD telemetry dependencies as part of their manual environment setup and install the backend they actually use.
+- If you want the fallback backend explicitly, install it yourself:
+
+```bash
+pip install rocm_smi_lib
+```
+
+or:
+
+```bash
+pip install amdsmi
+```
 
 ---
 
 ## Permissions
 
-On the AMD Windows path, ADLX telemetry is the primary backend and does not require the Intel-specific administrator workflow documented in the upstream project.
+On Windows, ADLX is the primary telemetry backend for AMD GPUs.
 
 If a metric still shows as unavailable, treat it as a driver/backend capability issue first, not as an Intel-style elevation requirement.
 
@@ -266,7 +299,6 @@ Adjustable in the **ADLX_Mon** section of ComfyUI's settings page:
 - **Font Size**: Status bar text size (12–22 px, default 16 px)
 - **Provider Mode**: `Auto`, `Prefer AMD`, or `Force AMD`
 - **Show Bar Values**: keep the chip compact with only the `ADLX` label and active provider badge
-- **UI Mode**: `Top Bar (new menu)` or `Floating Overlay`
 
 Notes:
 
@@ -275,8 +307,7 @@ Notes:
 - `Prefer AMD` explicitly tries the AMD provider first, then continues with the same AMD-only auto detection path.
 - `Force AMD` does not silently fall back. If AMD telemetry is unavailable, ADLX Monitor surfaces a visible configuration error instead.
 - The compact chip now shows the active provider badge and a reduced summary of CPU, RAM, and GPU memory usage.
-- `Top Bar (new menu)` embeds the chip into the ComfyUI top bar — works with ComfyUI's newer menu system.
-- `Floating Overlay` detaches the chip from the top bar and places it as a draggable pill anywhere on the canvas — works with both old and new ComfyUI menu systems. Position is saved between sessions.
+- Docking/floating is no longer a settings toggle — drag the chip by its handle to switch between docked and floating anytime, with no restart needed.
 
 ---
 
@@ -285,7 +316,8 @@ Notes:
 - ComfyUI (any recent version)
 - Python 3.10+
 - Python environment compatible with ComfyUI and your AMD backend
-- Windows (primary test environment); Linux theoretically compatible — feedback welcome
+- Windows (primary test environment)
+- Linux/ROCm supported on a manual-backend basis; feedback welcome
 
 ---
 

@@ -20,6 +20,9 @@ export function getPredModels() { return _predModels; }
 // ---------------------------------------------------------------------------
 
 const PRED_ALPHA = 0.9;
+const COMMON_EXTS = [
+  ".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".pkl"
+];
 
 /**
  * Estimate workflow success probability for the current AMD memory state.
@@ -81,7 +84,8 @@ export function calcPrediction(mTotal, mPeak, snap) {
 // Model widget hooks — keeps predictor in sync with graph changes
 // ---------------------------------------------------------------------------
 
-const MODEL_EXTS = [".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft", ".pkl"];
+const MODEL_EXTS = [...COMMON_EXTS, ".sft"];
+
 
 export function applyModelHook(node, onUpdate) {
   let hasModel = false;
@@ -133,7 +137,7 @@ export function schedulePredictor(onFetched) {
   _predTimer = setTimeout(() => _doPredictorFetch(onFetched), 150);
 }
 
-const ALLOWED_EXTS = [".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".bin", ".onnx", ".pkl"];
+const ALLOWED_EXTS = [...COMMON_EXTS, ".onnx"];
 
 async function _doPredictorFetch(onFetched) {
   const nodes = app.graph?._nodes;

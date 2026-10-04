@@ -2,12 +2,16 @@ import json
 import os
 from typing import Dict
 
-CONFIG_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "adlxmon_config.json")
+CONFIG_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(__file__)),
+    "adlxmon_config.json",
+)
+
 VALID_PROVIDER_MODES = {
     "auto",
-    "prefer-amd",
     "force-amd",
 }
+
 DEFAULT_PROVIDER_MODE = "auto"
 
 
@@ -32,8 +36,11 @@ def load_plugin_config() -> Dict[str, str]:
 
 def save_plugin_config(changes: Dict[str, str]) -> Dict[str, str]:
     config = load_plugin_config()
+
     if "provider_mode" in changes:
-        config["provider_mode"] = _sanitize_provider_mode(changes.get("provider_mode"))
+        config["provider_mode"] = _sanitize_provider_mode(
+            changes.get("provider_mode")
+        )
 
     with open(CONFIG_FILE, "w", encoding="utf-8") as handle:
         json.dump(config, handle, indent=2)
